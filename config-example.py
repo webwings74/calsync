@@ -15,3 +15,12 @@ SYNOLOGY_CALDAV_URL = "https://your-nas.synology.me:20003/caldav/username/calend
 SYNOLOGY_USER       = "username"                # DSM user that owns (or may edit) the calendar
 SYNOLOGY_PASSWORD   = "password"
 SYNOLOGY_VERIFY_SSL = True                      # set to False for a self-signed certificate
+
+# icloud-sync.py: (iCloud calendar, direction, Synology calendar or its CalDAV URL)
+#   "->" copies iCloud to Synology, "<-" copies Synology to iCloud.
+# Uses ICLOUD_USER / ICLOUD_APP_PASSWORD and the SYNOLOGY_* settings above.
+SYNC_CALENDARS = [
+    ("Richard", "->", "Richard (Synology)"),
+    ("Gezin",   "<-", "Gezin (Synology)"),
+]
+SYNC_KEEP_ALARMS = False                        # True: also copy reminders (alarms) to Synology

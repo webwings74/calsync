@@ -117,6 +117,63 @@ It works exactly like the iCloud sync: add, update, remove future events,
 never touching events it didn't create (UID starting with `synology-roster-`).
 The ICS is written to `synology-roster.ics` (excluded from git).
 
+## Mirroring calendars between iCloud and Synology
+
+`icloud-sync.py` copies whole calendars one way, per pair: from iCloud to
+Synology (`->`) or from Synology to iCloud (`<-`). The source is leading, so
+new, changed and deleted source events follow in the target, and changes made
+in the target to synced events are overwritten on the next run. Recurring
+events, exceptions and time zones are copied as they are. Attendees and the
+organizer are left out (so no invitations are sent), and so are alarms unless
+`SYNC_KEEP_ALARMS = True`. Roster events made by `family-roster.py` or
+`synology-roster.py` are never copied, so with `synology-roster.py` filling the
+Synology calendar each duty appears only once.
+
+Every copied event carries an `X-CALSYNC-SOURCE` fingerprint; only events with
+that marker are ever updated or deleted, so events you add in the target
+yourself are safe. If the source suddenly returns an empty calendar, nothing
+is deleted.
+
+Add `SYNC_CALENDARS` to `config.py`, next to the iCloud and Synology settings
+above:
+
+```python
+SYNC_CALENDARS = [
+    ("Richard", "->", "Richard (Synology)"),   # iCloud → Synology
+    ("Gezin",   "<-", "Gezin (Synology)"),     # Synology → iCloud
+]
+```
+
+The Synology side may also be the CalDAV URL of a calendar shared with you.
+The older form `{"Richard": "Richard (Synology)"}` still works and means `->`.
+
+```bash
+python3 icloud-sync.py --list-calendars   # names of all iCloud and Synology calendars
+python3 icloud-sync.py --dry-run          # show what would change
+python3 icloud-sync.py -q                 # sync (e.g. hourly via Task Scheduler)
+python3 icloud-sync.py --adopt            # also take over events with the same UID that
+                                          # are already in the target (e.g. a manual import)
+```
+
+## Merging an iCloud and a Synology calendar
+
+`calendar-merge.py` compares one iCloud calendar with one Synology calendar
+and copies the events that are missing on either side to the other. It only
+adds: nothing is changed or deleted. An event counts as present when the other
+side has the same UID, or the same title and start time (compared in UTC), so
+events entered by hand on both sides are not doubled. Roster events are
+skipped, and so are copies made by `icloud-sync.py` whose original was
+deleted, so deleted events don't come back. Copies get the same fingerprint as
+with `icloud-sync.py`, so both scripts can be used on the same calendars.
+
+```bash
+python3 calendar-merge.py "Gezin" "Gezin (Synology)" --dry-run   # show what would be copied
+python3 calendar-merge.py "Gezin" "Gezin (Synology)"             # copy both ways
+```
+
+Note that a merge can't tell "deleted on one side" from "new on the other":
+an event you deleted on one side only is copied back from the other side.
+
 ## Configuration (`config.py`)
 
 | Variable | Description |
@@ -132,6 +189,8 @@ The ICS is written to `synology-roster.ics` (excluded from git).
 | `SYNOLOGY_CALDAV_URL` | CalDAV URL of the Synology calendar (only for `synology-roster.py --upload`) |
 | `SYNOLOGY_USER` / `SYNOLOGY_PASSWORD` | DSM account that may edit that calendar |
 | `SYNOLOGY_VERIFY_SSL` | `False` to accept a self-signed certificate (default `True`) |
+| `SYNC_CALENDARS` | `icloud-sync.py`: list of `("iCloud name", "->" or "<-", "Synology name or CalDAV URL")` |
+| `SYNC_KEEP_ALARMS` | `True` to copy alarms too (default `False`); also used by `calendar-merge.py` |
 
 `config.py` is excluded from version control via `.gitignore`.
 
