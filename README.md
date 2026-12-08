@@ -218,6 +218,34 @@ And likewise for the Synology calendar:
 python3 /volume1/Projects/calsync/synology-roster.py --upload -q
 ```
 
+To keep the iCloud and Synology calendars in step, add a task for
+`icloud-sync.py`, e.g. hourly (tab *Schedule*: *Run on the following days*
+daily, *First run time* 00:05, *Frequency* every hour, *Last run time*
+23:05). Like the
+roster tasks it needs no `sudo`. Run it after `family-roster.py` and
+`synology-roster.py`, so new duties are in place first, although roster events
+are never copied either way:
+
+```bash
+python3 /volume1/Projects/calsync/icloud-sync.py -q
+```
+
+`calendar-merge.py` is meant to be run by hand, once or now and then, with a
+`--dry-run` first; it is not suited to a schedule, as it brings back events
+that were deleted on one side only.
+
+Check the Python version on the NAS with `python3 --version`. DSM 7 usually
+ships Python 3.8, which lacks the `zoneinfo` module: `icloud-sync.py` works the
+same, but `calendar-merge.py` then only recognises an event as already present
+when both sides use the same time zone notation (e.g. both UTC), so it may copy
+a few duplicates. Run the merge on a machine with Python 3.9 or later to avoid
+that.
+
+With `-q` only the totals are printed; to keep them, turn on *Settings* →
+*Save output results* in Task Scheduler, or append
+`>> /volume1/Projects/calsync/icloud-sync.log 2>&1` to the command (`*.log` is
+excluded from git).
+
 ## License
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, modify, and distribute this code for any noncommercial purpose.

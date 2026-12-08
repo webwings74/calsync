@@ -124,11 +124,114 @@ def tz_for(tzid: str):
         return None
 
 
+WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
+
+
+def parse_offset(text: str):
+    """"+0200" or "-070000" → timedelta."""
+    m = re.match(r"^([+-])(\d{2})(\d{2})(\d{2})?$", text.strip())
+    if not m:
+        return None
+    delta = timedelta(hours=int(m.group(2)), minutes=int(m.group(3)),
+                      seconds=int(m.group(4) or 0))
+    return delta if m.group(1) == "+" else -delta
+
+
+def nth_weekday(year: int, month: int, weekday: int, n: int):
+    """The n-th weekday of a month (n < 0 counts from the end), or None."""
+    if n > 0:
+        first = datetime(year, month, 1)
+        day = first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+    else:
+        nxt = datetime(year + month // 12, month % 12 + 1, 1)
+        last = nxt - timedelta(days=1)
+        day = last - timedelta(days=(last.weekday() - weekday) % 7 + 7 * (-n - 1))
+    return day if day.month == month else None
+
+
+def vtimezone_offset(lines: list, tzid: str, local: datetime):
+    """
+    The UTC offset at `local` according to the VTIMEZONE for `tzid` inside the
+    object itself (as sent by iCloud and Synology). Handles the usual yearly
+    rules (e.g. last Sunday of March) and RDATEs. None if it can't tell.
+    """
+    blocks, cur, in_tz, this_tz = [], None, False, False
+    for line in lines:
+        if line == "BEGIN:VTIMEZONE":
+            in_tz, this_tz = True, False
+        elif line == "END:VTIMEZONE":
+            in_tz = False
+        elif in_tz and line in ("BEGIN:STANDARD", "BEGIN:DAYLIGHT"):
+            cur = {"rdates": []}
+        elif in_tz and line in ("END:STANDARD", "END:DAYLIGHT") and cur is not None:
+            if this_tz:
+                blocks.append(cur)
+            cur = None
+        elif in_tz and ":" in line:
+            name, value = prop_name(line), line.split(":", 1)[1].strip()
+            if cur is None:
+                if name == "TZID" and value.strip('"') == tzid:
+                    this_tz = True
+            elif name == "DTSTART":
+                cur["start"] = value
+            elif name == "TZOFFSETTO":
+                cur["to"] = parse_offset(value)
+            elif name == "TZOFFSETFROM":
+                cur["from"] = parse_offset(value)
+            elif name == "RRULE":
+                cur["rrule"] = dict(p.split("=", 1) for p in value.split(";") if "=" in p)
+            elif name == "RDATE":
+                cur["rdates"] += value.split(",")
+
+    onsets = []             # (local onset time, offset from then on)
+    for b in blocks:
+        try:
+            start = datetime.strptime(b["start"][:15], "%Y%m%dT%H%M%S")
+        except (KeyError, ValueError):
+            continue
+        if b.get("to") is None:
+            continue
+        onsets.append((start, b["to"]))
+        for rd in b["rdates"]:
+            try:
+                onsets.append((datetime.strptime(rd[:15], "%Y%m%dT%H%M%S"), b["to"]))
+            except ValueError:
+                pass
+        rule = b.get("rrule")
+        if not rule or rule.get("FREQ") != "YEARLY" or "BYMONTH" not in rule:
+            continue
+        m = re.match(r"^([+-]?\d)?(MO|TU|WE|TH|FR|SA|SU)$", rule.get("BYDAY", ""))
+        if not m:
+            continue
+        until = None
+        if "UNTIL" in rule:
+            try:
+                until = datetime.strptime(rule["UNTIL"][:8], "%Y%m%d") + timedelta(days=1)
+            except ValueError:
+                pass
+        for year in (local.year - 1, local.year):
+            day = nth_weekday(year, int(rule["BYMONTH"]), WEEKDAYS.index(m.group(2)),
+                              int(m.group(1) or 1))
+            if day is None:
+                continue
+            onset = day.replace(hour=start.hour, minute=start.minute, second=start.second)
+            if onset >= start and (until is None or onset < until):
+                onsets.append((onset, b["to"]))
+
+    before = [o for o in onsets if o[0] <= local]
+    if before:
+        return max(before, key=lambda o: o[0])[1]
+    if blocks and blocks[0].get("from") is not None:
+        return blocks[0]["from"]
+    return None
+
+
 def start_key(lines: list) -> str:
     """
     DTSTART of the event for comparing calendars: in UTC when it has a time,
-    so 14:15 Europe/Amsterdam equals 13:15Z. A TZID that can't be resolved is
-    kept in the key, so identical copies still match.
+    so 14:15 Europe/Amsterdam equals 13:15Z. Without the tz database (Python
+    3.8) the object's own VTIMEZONE is used; a TZID that still can't be
+    resolved is kept in the key, so identical copies still match.
     """
     line = event_line(lines, "DTSTART")
     if not line:
@@ -145,8 +248,11 @@ def start_key(lines: list) -> str:
         return f"{value};{tzid}"
     if tzid:
         tz = tz_for(tzid)
-        if tz is None:
-            return f"{value};{tzid}"
+        if tz is None:      # e.g. Python 3.8 without zoneinfo: use the object's VTIMEZONE
+            offset = vtimezone_offset(lines, tzid, dt)
+            if offset is None:
+                return f"{value};{tzid}"
+            tz = timezone(offset)
         dt = dt.replace(tzinfo=tz)
     else:
         dt = dt.astimezone()    # floating time: the local time of this machine
