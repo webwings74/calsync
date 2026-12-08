@@ -41,7 +41,8 @@ MARKER = "X-CALSYNC-SOURCE"
 
 # Removed from every copied event: attendees and organizer (Synology could
 # otherwise send invitations), and our own marker if it ever comes back.
-DROP_PROPS = {"ATTENDEE", "ORGANIZER", MARKER}
+DROP_PROPS = {"ATTENDEE", "ORGANIZER"}
+DROP_PREFIX = "X-CALSYNC-"     # every calsync marker (X-CALSYNC-SOURCE, X-CALSYNC-FEED)
 
 # Events made by this repo's roster scripts are never copied: the roster is
 # put into Synology by synology-roster.py, so copying would show it twice.
@@ -259,28 +260,30 @@ def start_key(lines: list) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def transform(raw: str, keep_alarms: bool) -> tuple:
+def transform(raw: str, keep_alarms: bool, marker: str = MARKER, tag: str = "") -> tuple:
     """
     Prepares a calendar object for the other server. Returns
-    (uid, summary, fingerprint, ics text with marker). The marker is a fingerprint of the
-    cleaned object, so any change in iCloud (or in the sync settings) is seen.
+    (uid, summary, marker value, ics text with marker). The marker value is
+    `tag` plus a fingerprint of the cleaned object, so any change in the
+    source (or in the sync settings) is seen.
     """
     lines, skipping = [], False
     for line in unfold(raw):
         if line == "BEGIN:VALARM" and not keep_alarms:
             skipping = True
-        if not skipping and prop_name(line) not in DROP_PROPS:
+        name = prop_name(line)
+        if not skipping and name not in DROP_PROPS and not name.startswith(DROP_PREFIX):
             lines.append(line)
         if line == "END:VALARM":
             skipping = False
 
     # DTSTAMP may change without the event changing; leave it out of the hash.
-    digest = hashlib.sha1("\n".join(
+    digest = tag + hashlib.sha1("\n".join(
         l for l in lines if prop_name(l) != "DTSTAMP").encode("utf-8")).hexdigest()
     out = []
     for line in lines:
         if line == "END:VEVENT":
-            out.append(f"{MARKER}:{digest}")
+            out.append(f"{marker}:{digest}")
         out.append(line)
     ics = "\r\n".join(fold(l) for l in out) + "\r\n"
     return event_value(lines, "UID"), display(event_value(lines, "SUMMARY")), digest, ics
@@ -386,7 +389,12 @@ def resolve(calendars: list, name: str, label: str) -> str:
 
 def sync_pair(src_dav: CalDAV, src_url: str, dst_dav: CalDAV, dst_url: str,
               label: str, keep_alarms: bool, adopt: bool, dry_run: bool,
-              quiet: bool = False) -> bool:
+              quiet: bool = False, marker: str = MARKER, tag: str = "") -> bool:
+    """
+    Makes the target match the source. Only target events whose `marker`
+    property starts with `tag` belong to this sync and may be updated or
+    deleted; everything else is left alone.
+    """
     prefix = "[dry-run] " if dry_run else ""
 
     def detail(text: str) -> None:
@@ -395,7 +403,7 @@ def sync_pair(src_dav: CalDAV, src_url: str, dst_dav: CalDAV, dst_url: str,
 
     wanted, roster = {}, 0
     for obj in src_dav.objects(src_url):
-        uid, summary, digest, ics = transform(obj["data"], keep_alarms)
+        uid, summary, digest, ics = transform(obj["data"], keep_alarms, marker, tag)
         if uid.startswith(SKIP_UID_PREFIXES):
             roster += 1
         elif uid:
@@ -408,8 +416,9 @@ def sync_pair(src_dav: CalDAV, src_url: str, dst_dav: CalDAV, dst_url: str,
     for obj in dst_dav.objects(dst_url):
         lines = unfold(obj["data"])
         uid = event_value(lines, "UID")
-        digest = first_value(lines, MARKER)
-        (managed if digest else foreign)[uid] = dict(obj, digest=digest)
+        digest = first_value(lines, marker)
+        mine = bool(digest) and digest.startswith(tag)
+        (managed if mine else foreign)[uid] = dict(obj, digest=digest)
 
     if not wanted and not roster and managed:
         print(f"{label}: {src_dav.label} gave no events at all while {dst_dav.label} has "
@@ -470,17 +479,24 @@ def parse_pairs(pairs) -> list:
     return result
 
 
-def connect() -> tuple:
-    for key in ("ICLOUD_USER", "ICLOUD_APP_PASSWORD",
-                "SYNOLOGY_CALDAV_URL", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD"):
+def connect_synology() -> tuple:
+    for key in ("SYNOLOGY_CALDAV_URL", "SYNOLOGY_USER", "SYNOLOGY_PASSWORD"):
         if not getattr(config, key, None):
             sys.exit(f"{key} missing in config.py (see config-example.py)")
-    icloud = CalDAV("iCloud", config.ICLOUD_USER, config.ICLOUD_APP_PASSWORD)
     syno = CalDAV("Synology", config.SYNOLOGY_USER, config.SYNOLOGY_PASSWORD,
                   getattr(config, "SYNOLOGY_VERIFY_SSL", True))
     # Discovery starts at the server's /caldav/ root, whatever path is configured
     syno_base = urljoin(config.SYNOLOGY_CALDAV_URL, "/caldav/")
-    return icloud, icloud.list_calendars(ICLOUD_URL), syno, syno.list_calendars(syno_base)
+    return syno, syno.list_calendars(syno_base)
+
+
+def connect() -> tuple:
+    for key in ("ICLOUD_USER", "ICLOUD_APP_PASSWORD"):
+        if not getattr(config, key, None):
+            sys.exit(f"{key} missing in config.py (see config-example.py)")
+    syno, syno_cals = connect_synology()
+    icloud = CalDAV("iCloud", config.ICLOUD_USER, config.ICLOUD_APP_PASSWORD)
+    return icloud, icloud.list_calendars(ICLOUD_URL), syno, syno_cals
 
 
 def main() -> None:

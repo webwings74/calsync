@@ -174,6 +174,40 @@ python3 calendar-merge.py "Gezin" "Gezin (Synology)"             # copy both way
 Note that a merge can't tell "deleted on one side" from "new on the other":
 an event you deleted on one side only is copied back from the other side.
 
+## Adding a calendar subscription to Synology
+
+`add-calendar.py` copies the events of a calendar subscription link
+(`webcal://` or `https://`, e.g. a school calendar) into a Synology calendar
+and keeps them in step: new events are added, changed ones updated, and
+events that disappear from the feed are removed. Attendees are left out, and
+alarms unless `SYNC_KEEP_ALARMS = True`.
+
+Each copied event is marked with `X-CALSYNC-FEED` and the feed's name, so a
+feed only ever touches its own events: events you add yourself, copies made by
+`icloud-sync.py` and other feeds in the same calendar are left alone. Keep a
+feed's name the same once it is in use. If the link stops returning a
+calendar (e.g. it expired), nothing is deleted.
+
+Add the feeds to `config.py`:
+
+```python
+ADD_CALENDARS = [
+    ("School", "webcal://...", "Gezin (Synology)"),   # name, link, Synology calendar
+]
+```
+
+```bash
+python3 add-calendar.py --dry-run          # all feeds: show what would change
+python3 add-calendar.py School             # only the feed named "School"
+python3 add-calendar.py -q                 # sync (e.g. daily via Task Scheduler)
+python3 add-calendar.py --url "webcal://..." --to "Gezin (Synology)" --name School --dry-run
+```
+
+Don't run `calendar-merge.py` on a Synology calendar that is fed by a
+subscription: it would copy the feed's events to iCloud, and an event later
+dropped from the feed would then come back through `icloud-sync.py`. A
+separate Synology calendar per subscription avoids this altogether.
+
 ## Configuration (`config.py`)
 
 | Variable | Description |
@@ -190,7 +224,8 @@ an event you deleted on one side only is copied back from the other side.
 | `SYNOLOGY_USER` / `SYNOLOGY_PASSWORD` | DSM account that may edit that calendar |
 | `SYNOLOGY_VERIFY_SSL` | `False` to accept a self-signed certificate (default `True`) |
 | `SYNC_CALENDARS` | `icloud-sync.py`: list of `("iCloud name", "->" or "<-", "Synology name or CalDAV URL")` |
-| `SYNC_KEEP_ALARMS` | `True` to copy alarms too (default `False`); also used by `calendar-merge.py` |
+| `SYNC_KEEP_ALARMS` | `True` to copy alarms too (default `False`); also used by `calendar-merge.py` and `add-calendar.py` |
+| `ADD_CALENDARS` | `add-calendar.py`: list of `("name", "webcal://...", "Synology name or CalDAV URL")` |
 
 `config.py` is excluded from version control via `.gitignore`.
 
@@ -228,6 +263,12 @@ are never copied either way:
 
 ```bash
 python3 /volume1/Projects/calsync/icloud-sync.py -q
+```
+
+Calendar subscriptions can be kept up to date the same way, e.g. daily:
+
+```bash
+python3 /volume1/Projects/calsync/add-calendar.py -q
 ```
 
 `calendar-merge.py` is meant to be run by hand, once or now and then, with a

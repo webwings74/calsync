@@ -24,3 +24,9 @@ SYNC_CALENDARS = [
     ("Gezin",   "<-", "Gezin (Synology)"),
 ]
 SYNC_KEEP_ALARMS = False                        # True: also copy reminders (alarms) to Synology
+
+# add-calendar.py: (name, subscription link, Synology calendar or its CalDAV URL)
+# The name marks the feed's events in Synology: keep it the same once in use.
+ADD_CALENDARS = [
+    ("School", "webcal://example.com/your-school-feed.ics", "Gezin (Synology)"),
+]
