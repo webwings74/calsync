@@ -22,7 +22,7 @@ import sys
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urljoin
 
@@ -43,6 +43,8 @@ HOME = "AMS"
 DAYS_NL = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 
 FLIGHT_RE = re.compile(r"^(DH/\s*)?(KL\d+)\s+([A-Z]{3})-([A-Z]{3})")
+# Route without flight numbers yet, e.g. "LIN AMS HAM AMS MUC"
+ROUTE_RE = re.compile(r"^[A-Z]{3}(?: [A-Z]{3})+$")
 NIGHTSTOP_RE = re.compile(r"^Nachtstop\s+([A-Z]{3})")
 # Simulator / training sessions, shown as "Richard: Simulator"
 SIM_RE = re.compile(r"\b(loe check|fcl check|type recurrent)\b", re.IGNORECASE)
@@ -153,9 +155,18 @@ def build_duties(events: list) -> list:
                 "start": ev["start"], "end": ev["end"],
             })
             continue
+        if ROUTE_RE.match(s):
+            # One event for several legs whose flight numbers aren't known yet
+            apts = s.split()
+            d["flights"].append({
+                "dh": False, "no": None, "route": apts,
+                "from": apts[0], "to": apts[-1],
+                "start": ev["start"], "end": ev["end"],
+            })
+            continue
         m = NIGHTSTOP_RE.match(s)
         if m:
-            d["nightstops"].append({"apt": m.group(1), "start": ev["start"]})
+            d["nightstops"].append({"apt": m.group(1), "start": ev["start"], "end": ev["end"]})
 
     duties = [dict(d, kind="flight") for d in duties if d["flights"]]
 
@@ -171,7 +182,7 @@ def build_duties(events: list) -> list:
 def destinations(duty: dict) -> list:
     seen = []
     for f in duty["flights"]:
-        for apt in (f["from"], f["to"]):
+        for apt in f.get("route") or (f["from"], f["to"]):
             if apt != HOME and apt not in seen:
                 seen.append(apt)
     return seen
@@ -179,6 +190,17 @@ def destinations(duty: dict) -> list:
 
 def title(duty: dict) -> str:
     return "Richard: Simulator" if duty["kind"] == "sim" else "Richard: Vliegen"
+
+
+def stop_line(stop: dict) -> str:
+    """A night stop; a stop spanning more than one night has whole days off."""
+    first = stop["start"].date() + timedelta(days=1)
+    last = stop["end"].date() - timedelta(days=1)
+    if last < first:
+        return f"-- Nachtstop: {stop['apt']} --"
+    if last == first:
+        return f"-- Dag over: {stop['apt']} ({first:%d-%m}) --"
+    return f"-- Dagen over: {stop['apt']} ({first:%d-%m} t/m {last:%d-%m}) --"
 
 
 def description(duty: dict) -> list:
@@ -190,7 +212,10 @@ def description(duty: dict) -> list:
              [(n["start"], 1, n) for n in duty["nightstops"]])
     for _, kind, it in sorted(items, key=lambda x: (x[0], x[1])):
         if kind == 1:
-            lines.append(f"-- Nachtstop: {it['apt']} --")
+            lines.append(stop_line(it))
+            continue
+        if it["no"] is None:
+            lines.append(f"{it['start']:%d-%m %H:%M}  {'-'.join(it['route'])}")
             continue
         dh = " (als passagier)" if it["dh"] else ""
         lines.append(f"{it['start']:%d-%m %H:%M}  {it['no']} {it['from']}-{it['to']}{dh}")

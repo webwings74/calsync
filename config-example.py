@@ -9,3 +9,9 @@ LOG_FILE    = "/volume1/Projects/calsync.log"
 ICLOUD_USER         = "you@icloud.com"          # Apple ID
 ICLOUD_APP_PASSWORD = "xxxx-xxxx-xxxx-xxxx"     # app-specific password (account.apple.com)
 ICLOUD_CALENDAR     = "Familie"                 # exact name of the (shared) iCloud calendar
+
+# synology-roster.py --upload: Synology Calendar to sync the family roster to
+SYNOLOGY_CALDAV_URL = "https://your-nas.synology.me:20003/caldav/username/calendar-id/"  # Calendar > ⋮ > CalDAV Account
+SYNOLOGY_USER       = "username"                # DSM user that owns (or may edit) the calendar
+SYNOLOGY_PASSWORD   = "password"
+SYNOLOGY_VERIFY_SSL = True                      # set to False for a self-signed certificate

@@ -43,7 +43,9 @@ Travel leave entries are automatically filtered out before import.
 ICS feed: one event per duty, from check-in (`aanmelden`) to check-out
 (`afmelden`). A multi-day trip with night stops becomes a single event, titled
 `Richard: Vliegen`, located at `P30 Personeelsparkeerterrein`, with the
-destinations, flights and night stops listed in the description. Simulator and
+destinations, flights and night stops listed in the description. A stop of
+more than one night shows the whole days off, e.g. `-- Dag over: NTE (15-12) --`
+or `-- Dagen over: NTE (15-12 t/m 16-12) --`. Simulator and
 training sessions (`Loe Check`, `FCL check`, `Type Recurrent`) become a
 `Richard: Simulator` event. Its location comes from the `PLACES` table in the
 script, matched on the roster title (e.g. `SPL-Oost`), with an exact map pin for
@@ -94,6 +96,27 @@ the roster are removed. Only events created by this script (UID starting with
 event has a stable UID based on its start time, so running it repeatedly never
 creates duplicates.
 
+### Syncing to a shared Synology calendar
+
+`synology-roster.py` is a copy of `family-roster.py` that puts exactly the same
+events into a (shared) Synology Calendar via CalDAV instead of iCloud. The
+only difference: simulator and training sessions keep their original roster
+title (e.g. `Loe Check in SPL-Oost Z734`) instead of `Richard: Simulator`. In
+Synology Calendar, open the calendar's menu (⋮) → *CalDAV Account* and copy
+the CalDAV URL into `SYNOLOGY_CALDAV_URL`, together with `SYNOLOGY_USER` and
+`SYNOLOGY_PASSWORD` in `config.py`. The calendar can then be shared with the
+family via a Synology sharing link.
+
+```bash
+python3 synology-roster.py --list-calendars     # find the right CalDAV URL
+python3 synology-roster.py --upload --dry-run   # show what would change
+python3 synology-roster.py --upload -q          # sync (e.g. daily via Task Scheduler)
+```
+
+It works exactly like the iCloud sync: add, update, remove future events,
+never touching events it didn't create (UID starting with `synology-roster-`).
+The ICS is written to `synology-roster.ics` (excluded from git).
+
 ## Configuration (`config.py`)
 
 | Variable | Description |
@@ -106,6 +129,9 @@ creates duplicates.
 | `ICLOUD_USER` | Apple ID (only for `family-roster.py --upload`) |
 | `ICLOUD_APP_PASSWORD` | App-specific password from account.apple.com |
 | `ICLOUD_CALENDAR` | Exact name of the (shared) iCloud calendar, e.g. `Familie` |
+| `SYNOLOGY_CALDAV_URL` | CalDAV URL of the Synology calendar (only for `synology-roster.py --upload`) |
+| `SYNOLOGY_USER` / `SYNOLOGY_PASSWORD` | DSM account that may edit that calendar |
+| `SYNOLOGY_VERIFY_SSL` | `False` to accept a self-signed certificate (default `True`) |
 
 `config.py` is excluded from version control via `.gitignore`.
 
@@ -125,6 +151,12 @@ any user that can read `config.py` will do), e.g. daily at 04:15:
 
 ```bash
 python3 /volume1/Projects/calsync/family-roster.py --upload -q
+```
+
+And likewise for the Synology calendar:
+
+```bash
+python3 /volume1/Projects/calsync/synology-roster.py --upload -q
 ```
 
 ## License
