@@ -234,12 +234,10 @@ python3 /volume1/Projects/calsync/icloud-sync.py -q
 `--dry-run` first; it is not suited to a schedule, as it brings back events
 that were deleted on one side only.
 
-Check the Python version on the NAS with `python3 --version`. DSM 7 usually
-ships Python 3.8, which lacks the `zoneinfo` module: `icloud-sync.py` works the
-same, but `calendar-merge.py` then only recognises an event as already present
-when both sides use the same time zone notation (e.g. both UTC), so it may copy
-a few duplicates. Run the merge on a machine with Python 3.9 or later to avoid
-that.
+Both scripts run on the Python 3.8 that DSM 7 ships. It lacks the `zoneinfo`
+module, so `calendar-merge.py` then converts start times with the time zone
+definition (VTIMEZONE) that each event carries itself, which gives the same
+result.
 
 With `-q` only the totals are printed; to keep them, turn on *Settings* →
 *Save output results* in Task Scheduler, or append
