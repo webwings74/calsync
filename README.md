@@ -158,8 +158,8 @@ python3 icloud-sync.py --adopt            # also take over events with the same 
 ## Merging an iCloud and a Synology calendar
 
 `calendar-merge.py` compares one iCloud calendar with one Synology calendar
-and copies the events that are missing on either side to the other. It only
-adds: nothing is changed or deleted. An event counts as present when the other
+and copies the events that are missing on either side to the other, and
+carries changes between an original and its copy. Nothing is ever deleted. An event counts as present when the other
 side has the same UID, or the same title and start time (compared in UTC), so
 events entered by hand on both sides are not doubled. Roster events are
 skipped, and so are copies made by `icloud-sync.py` whose original was
@@ -170,6 +170,19 @@ with `icloud-sync.py`, so both scripts can be used on the same calendars.
 python3 calendar-merge.py "Gezin" "Gezin (Synology)" --dry-run   # show what would be copied
 python3 calendar-merge.py "Gezin" "Gezin (Synology)"             # copy both ways
 ```
+
+Changes are carried over both ways for an event and its copy (made by
+`calendar-merge.py` or `icloud-sync.py`, same UID). So an event you change in
+`Richard (Synology)` is changed in the iCloud calendar `Richard` too, even
+though `icloud-sync.py` copies that pair from iCloud to Synology. Only what an
+event is counts: title, times (compared in UTC), place, description, repeats,
+status and so on, not the time zone definitions, timestamps and Apple details
+the servers rewrite themselves. The fingerprint in the copy tells which side
+was changed; when both were, the most recently changed one (`LAST-MODIFIED`)
+wins. When an original takes over a change from its copy, its reminders are
+kept. An original with invitees is left alone, so no invitations are sent:
+change that one yourself. Run the merge before `icloud-sync.py`, because the
+sync overwrites a changed copy whenever its original has changed as well.
 
 Note that a merge can't tell "deleted on one side" from "new on the other":
 an event you deleted on one side only is copied back from the other side.
